@@ -84,6 +84,27 @@ pub use constraint::Constrained;
 pub use constraint::ConstraintError;
 pub use constraint::ConstraintResult;
 
+/// Configuration for which agent roles are allowed to spawn other agent roles.
+///
+/// This is intended to support Oh-My-OpenCode-style systems where some executor
+/// agents (like `sisyphus-junior`) are allowed to spawn *read-only* research
+/// agents (like `explore`/`librarian`) without granting full orchestration.
+#[derive(Serialize, Deserialize, Debug, Clone, Default, PartialEq, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct AgentSpawnConfig {
+    /// A per-caller allowlist of spawn targets, keyed by agent role name.
+    ///
+    /// Example:
+    /// ```toml
+    /// [agent_spawn]
+    /// allow = { "sisyphus-junior" = ["explore", "librarian"] }
+    /// ```
+    ///
+    /// Special value: `["*"]` means allow all roles.
+    #[serde(default)]
+    pub allow: HashMap<String, Vec<String>>,
+}
+
 pub use service::ConfigService;
 pub use service::ConfigServiceError;
 
@@ -173,6 +194,12 @@ pub struct Config {
 
     /// Developer instructions override injected as a separate message.
     pub developer_instructions: Option<String>,
+
+    /// Optional agent role/persona identifier for the session (for example: "atlas").
+    pub agent_role: Option<String>,
+
+    /// Agent-to-agent spawn policy configuration.
+    pub agent_spawn: AgentSpawnConfig,
 
     /// Compact prompt override.
     pub compact_prompt: Option<String>,
@@ -823,6 +850,14 @@ pub struct ConfigToml {
     #[serde(default)]
     pub developer_instructions: Option<String>,
 
+    /// Optional default agent role/persona identifier (for example: "atlas").
+    #[serde(default)]
+    pub agent_role: Option<String>,
+
+    /// Agent-to-agent spawn policy configuration.
+    #[serde(default)]
+    pub agent_spawn: AgentSpawnConfig,
+
     /// Optional path to a file containing model instructions that will override
     /// the built-in instructions for the selected model. Users are STRONGLY
     /// DISCOURAGED from using this field, as deviating from the instructions
@@ -1193,6 +1228,7 @@ pub struct ConfigOverrides {
     pub codex_linux_sandbox_exe: Option<PathBuf>,
     pub base_instructions: Option<String>,
     pub developer_instructions: Option<String>,
+    pub agent_role: Option<String>,
     pub model_personality: Option<Personality>,
     pub compact_prompt: Option<String>,
     pub include_apply_patch_tool: Option<bool>,
@@ -1300,6 +1336,7 @@ impl Config {
             codex_linux_sandbox_exe,
             base_instructions,
             developer_instructions,
+            agent_role: agent_role_override,
             model_personality,
             compact_prompt,
             include_apply_patch_tool: include_apply_patch_tool_override,
@@ -1497,6 +1534,18 @@ impl Config {
             Self::try_read_non_empty_file(model_instructions_path, "model instructions file")?;
         let base_instructions = base_instructions.or(file_base_instructions);
         let developer_instructions = developer_instructions.or(cfg.developer_instructions);
+        let agent_role = agent_role_override
+            .or(config_profile.agent_role)
+            .or(cfg.agent_role)
+            .and_then(|value| {
+                let trimmed = value.trim();
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_ascii_lowercase())
+                }
+            })
+            .or_else(|| Some("atlas".to_string()));
         let model_personality = model_personality
             .or(config_profile.model_personality)
             .or(cfg.model_personality);
@@ -1554,6 +1603,8 @@ impl Config {
             base_instructions,
             model_personality,
             developer_instructions,
+            agent_role,
+            agent_spawn: cfg.agent_spawn.clone(),
             compact_prompt,
             // The config.toml omits "_mode" because it's a config file. However, "_mode"
             // is important in code to differentiate the mode from the store implementation.
@@ -3811,6 +3862,8 @@ model_verbosity = "high"
                 chatgpt_base_url: "https://chatgpt.com/backend-api/".to_string(),
                 base_instructions: None,
                 developer_instructions: None,
+                agent_role: Some("atlas".to_string()),
+                agent_spawn: AgentSpawnConfig::default(),
                 compact_prompt: None,
                 forced_chatgpt_workspace_id: None,
                 forced_login_method: None,
@@ -3896,6 +3949,8 @@ model_verbosity = "high"
             chatgpt_base_url: "https://chatgpt.com/backend-api/".to_string(),
             base_instructions: None,
             developer_instructions: None,
+            agent_role: Some("atlas".to_string()),
+            agent_spawn: AgentSpawnConfig::default(),
             compact_prompt: None,
             forced_chatgpt_workspace_id: None,
             forced_login_method: None,
@@ -3996,6 +4051,8 @@ model_verbosity = "high"
             chatgpt_base_url: "https://chatgpt.com/backend-api/".to_string(),
             base_instructions: None,
             developer_instructions: None,
+            agent_role: Some("atlas".to_string()),
+            agent_spawn: AgentSpawnConfig::default(),
             compact_prompt: None,
             forced_chatgpt_workspace_id: None,
             forced_login_method: None,
@@ -4082,6 +4139,8 @@ model_verbosity = "high"
             chatgpt_base_url: "https://chatgpt.com/backend-api/".to_string(),
             base_instructions: None,
             developer_instructions: None,
+            agent_role: Some("atlas".to_string()),
+            agent_spawn: AgentSpawnConfig::default(),
             compact_prompt: None,
             forced_chatgpt_workspace_id: None,
             forced_login_method: None,
